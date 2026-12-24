@@ -1,0 +1,228 @@
+-- Emberhollow (folder/internal name: EmberhollowPactHelper)
+-- Core: shared namespace, saved variables, addon-comm plumbing, small helpers.
+-- Stock WoW API throughout.
+
+local ADDON_NAME, Me = ...
+
+-- Exposed globally for debugging.
+_G.EmberhollowPactHelper = Me
+
+Me.version = C_AddOns.GetAddOnMetadata( ADDON_NAME, "Version" ) or "?"
+
+-- Addon-message prefix. Kept as "EPH1" (the old name) so existing users stay compatible.
+Me.PREFIX = "EPH1"
+
+-- Wire-format field separator (never appears in names/numbers).
+local SEP = "\t"
+
+-- Default saved variables.
+local DB_DEFAULTS = {
+	typingEnabled = true,   -- broadcast/show the "is typing..." indicator
+
+	-- Edit Mode position stores for the typing bar + button (owned by EditModeExpanded).
+	typingBarEditMode = {},
+	typingButtonEditMode = {},
+
+	-- RP names for the 8 raid target icons, shared over "M"; plus panel placement.
+	markerNames = { "", "", "", "", "", "", "", "" },
+	markerPanel = {},
+
+	-- Minimap button state (owned by LibDBIcon).
+	minimap = { hide = false },
+}
+
+-- Print a system message to every chat frame showing the given channel (default
+-- SYSTEM), mirroring how Blizzard prints /roll results.
+function Me.PrintSystemMessage( msg, channel )
+	channel = channel or "SYSTEM"
+	local info = ChatTypeInfo["SYSTEM"]
+
+	for i = 1, NUM_CHAT_WINDOWS do
+		local frame = _G["ChatFrame" .. i]
+		if frame then
+			for _, v in ipairs( { GetChatWindowMessages( i ) } ) do
+				if v == channel then
+					frame:AddMessage( msg, info.r, info.g, info.b )
+					break
+				end
+			end
+		end
+	end
+end
+
+-- Prefixed help/status line in the default chat frame.
+function Me.Print( msg )
+	DEFAULT_CHAT_FRAME:AddMessage( "|cffffd100Emberhollow:|r " .. tostring( msg ) )
+end
+
+-- Shared window look (TRP-style): dark parchment interior inside the gold dialog
+-- border, white text on top. All stock WoW textures. The frame must inherit
+-- BackdropTemplate; we paint the interior ourselves for full control of brightness.
+local FRAME_BORDER = {
+	edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+	edgeSize = 32,
+}
+
+-- Warm near-white for text drawn on the shadowed parchment.
+Me.TEXT_COLOR = { r = 0.98, g = 0.95, b = 0.88 }
+
+local function StyleInterior( frame )
+	if frame.ephStyled then return end   -- build the textures once
+	frame.ephStyled = true
+
+	-- Parchment grain, inset to sit inside the gold border.
+	local bg = frame:CreateTexture( nil, "BACKGROUND" )
+	bg:SetPoint( "TOPLEFT", 11, -12 )
+	bg:SetPoint( "BOTTOMRIGHT", -12, 11 )
+	bg:SetTexture( "Interface\\AchievementFrame\\UI-Achievement-Parchment-Horizontal" )
+
+	-- Dark warm overlay so white text lifts off the paper.
+	local shade = frame:CreateTexture( nil, "BORDER" )
+	shade:SetAllPoints( bg )
+	shade:SetColorTexture( 0.06, 0.03, 0.01, 0.72 )
+end
+
+function Me.StyleParchmentFrame( frame )
+	if not frame or not frame.SetBackdrop then return end
+	frame:SetBackdrop( FRAME_BORDER )
+	frame:SetBackdropBorderColor( 1, 1, 1 )  -- natural gold border
+	StyleInterior( frame )
+end
+
+-- Launcher click handler (minimap button routes here). The marker panel is the
+-- only window, so any click opens it.
+function Me.LauncherClick( mouseButton )
+	Me.Marker_Toggle()
+end
+
+-- Group channel for addon messages: "RAID", "PARTY", or nil. Ignores instance/LFG groups.
+function Me.GroupChannel()
+	if IsInGroup( LE_PARTY_CATEGORY_INSTANCE ) and not IsInGroup( LE_PARTY_CATEGORY_HOME ) then
+		return nil
+	end
+	if IsInRaid( LE_PARTY_CATEGORY_HOME ) then
+		return "RAID"
+	elseif IsInGroup( LE_PARTY_CATEGORY_HOME ) then
+		return "PARTY"
+	end
+	return nil
+end
+
+-- Send an addon message to our group. Args are stringified and tab-joined.
+function Me.SendComm( ... )
+	local channel = Me.GroupChannel()
+	if not channel then return end
+
+	local n = select( "#", ... )
+	local parts = {}
+	for i = 1, n do
+		local v = select( i, ... )
+		if type( v ) == "boolean" then
+			v = v and "1" or "0"
+		elseif v == nil then
+			v = ""
+		end
+		parts[i] = tostring( v )
+	end
+
+	C_ChatInfo.SendAddonMessage( Me.PREFIX, table.concat( parts, SEP ), channel )
+end
+
+-- Route an incoming addon message to the right handler.
+local function OnAddonMessage( prefix, text, _channel, sender )
+	if prefix ~= Me.PREFIX then return end
+
+	-- Drop the realm tag (best-effort cross-realm).
+	if sender:find( "-" ) then
+		sender = sender:match( "(.+)%-" )
+	end
+
+	-- Never react to our own broadcasts.
+	if sender == UnitName( "player" ) then return end
+
+	local fields = { strsplit( SEP, text ) }
+	local msgtype = table.remove( fields, 1 )
+
+	if msgtype == "R" then
+		-- count, min, max, mod, vanilla, rollType
+		Me.Dice_OnRollMessage(
+			sender,
+			tonumber( fields[1] ),
+			tonumber( fields[2] ),
+			tonumber( fields[3] ),
+			tonumber( fields[4] ),
+			fields[5] == "1",
+			fields[6] ~= "" and fields[6] or nil
+		)
+	elseif msgtype == "C" then
+		-- compound roll: spec ("count:sides,..."), mod
+		Me.Dice_OnCompoundRollMessage( sender, fields[1], tonumber( fields[2] ) )
+	elseif msgtype == "T" then
+		Me.Typing_OnTyping( sender, fields[1] == "1" )
+	elseif msgtype == "M" then
+		-- marker name: index (1-8), name (empty to clear)
+		if Me.Marker_OnMessage then
+			Me.Marker_OnMessage( sender, tonumber( fields[1] ), fields[2] or "" )
+		end
+	end
+end
+
+-- Bootstrap.
+local bootstrap = CreateFrame( "Frame" )
+bootstrap:RegisterEvent( "ADDON_LOADED" )
+bootstrap:RegisterEvent( "PLAYER_LOGIN" )
+bootstrap:SetScript( "OnEvent", function( self, event, arg1 )
+	if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
+		EmberhollowPactHelperDB = EmberhollowPactHelperDB or {}
+
+		for k, v in pairs( DB_DEFAULTS ) do
+			if EmberhollowPactHelperDB[k] == nil then
+				if type( v ) == "table" then
+					-- Copy table defaults so edits don't mutate DB_DEFAULTS.
+					local copy = {}
+					for kk, vv in pairs( v ) do copy[kk] = vv end
+					EmberhollowPactHelperDB[k] = copy
+				else
+					EmberhollowPactHelperDB[k] = v
+				end
+			end
+		end
+		Me.db = EmberhollowPactHelperDB
+
+	elseif event == "PLAYER_LOGIN" then
+		C_ChatInfo.RegisterAddonMessagePrefix( Me.PREFIX )
+
+		local comm = CreateFrame( "Frame" )
+		comm:RegisterEvent( "CHAT_MSG_ADDON" )
+		comm:SetScript( "OnEvent", function( _, _, ... )
+			OnAddonMessage( ... )
+		end )
+
+		-- Init each module in its own pcall so one failure can't block the others.
+		local function SafeInit( name, fn )
+			if type( fn ) ~= "function" then
+				Me.Print( "|cffff0000" .. name .. " module failed to load (its file errored).|r" )
+				return
+			end
+			local ok, err = pcall( fn )
+			if not ok then
+				Me.Print( "|cffff0000error initialising " .. name .. ":|r " .. tostring( err ) )
+			end
+		end
+
+		SafeInit( "Dice", Me.Dice_Init )
+		SafeInit( "Typing", Me.Typing_Init )
+		SafeInit( "Marker", Me.Marker_Init )
+		SafeInit( "Minimap", Me.Minimap_Init )
+		SafeInit( "Console", Me.Console_Init )
+
+		Me.Print( "v" .. Me.version .. " loaded. Type |cffffd100/ember|r for help, |cffffd100/dice|r to roll." )
+
+		-- Which EditModeExpanded-1.0 won the LibStub version race (highest MINOR loaded
+		-- across all addons) -- first thing to check if Edit Mode misbehaves for some users.
+		Me.emeVersion = LibStub and LibStub.minors and LibStub.minors["EditModeExpanded-1.0"]
+		if Me.emeVersion then
+			Me.Print( "EditModeExpanded-1.0 r" .. Me.emeVersion .. " in use." )
+		end
+	end
+end )

@@ -1,0 +1,26 @@
+## Interface: 120107, 120200
+## Title: Emberhollow
+## Notes: Roleplay dice rolling, a "typing..." indicator, and raid marker naming.
+## Author: raeyn
+## Version: 1.3.0
+## SavedVariables: EmberhollowPactHelperDB
+## Category-enUS: Roleplay
+## IconTexture: Interface/AddOns/EmberhollowPactHelper/EPHLogo.tga
+
+# NOTE: The display name is "Emberhollow". The folder, this .toc, the SavedVariables
+# (EmberhollowPactHelperDB) and other internal identifiers deliberately keep the
+# original "EmberhollowPactHelper" name so the CurseForge project and existing user
+# settings don't break.
+
+Libs/LibStub/LibStub.lua
+Libs/CallbackHandler-1.0/CallbackHandler-1.0.xml
+Libs/LibDataBroker-1.1/LibDataBroker-1.1.lua
+Libs/LibDBIcon-1.0/lib.xml
+Libs/EditModeExpanded-1.0/EditModeExpanded-1.0.xml
+
+Core.lua
+Dice.lua
+Typing.lua
+Marker.lua
+Minimap.lua
+Console.lua
