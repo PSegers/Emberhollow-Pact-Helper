@@ -19,9 +19,8 @@ local SEP = "\t"
 local DB_DEFAULTS = {
 	typingEnabled = true,   -- broadcast/show the "is typing..." indicator
 
-	-- Edit Mode position stores for the typing bar + button (owned by EditModeExpanded).
+	-- Edit Mode position store for the typing bar (owned by EditModeExpanded).
 	typingBarEditMode = {},
-	typingButtonEditMode = {},
 
 	-- RP names for the 8 raid target icons, shared over "M"; plus panel placement.
 	markerNames = { "", "", "", "", "", "", "", "" },
@@ -30,6 +29,12 @@ local DB_DEFAULTS = {
 	-- Minimap button state (owned by LibDBIcon).
 	minimap = { hide = false },
 }
+
+-- This is new since Midnight. "IsSecret" checks whether the message is allowed to be sent
+-- such as during combat and such. We add this so the addon doesn't cuase lua errors
+function Me.IsSecret( value )
+    return issecretvalue and issecretvalue( value ) or false
+end
 
 -- Print a system message to every chat frame showing the given channel (default
 -- SYSTEM), mirroring how Blizzard prints /roll results.
@@ -130,6 +135,7 @@ end
 
 -- Route an incoming addon message to the right handler.
 local function OnAddonMessage( prefix, text, _channel, sender )
+	if Me.IsSecret( prefix ) or Me.IsSecret( text ) or Me.IsSecret( sender ) then return end
 	if prefix ~= Me.PREFIX then return end
 
 	-- Drop the realm tag (best-effort cross-realm).
@@ -212,6 +218,7 @@ bootstrap:SetScript( "OnEvent", function( self, event, arg1 )
 
 		SafeInit( "Dice", Me.Dice_Init )
 		SafeInit( "Typing", Me.Typing_Init )
+		SafeInit("TypingOthers", Me.TypingOthers_Init)
 		SafeInit( "Marker", Me.Marker_Init )
 		SafeInit( "Minimap", Me.Minimap_Init )
 		SafeInit( "Console", Me.Console_Init )

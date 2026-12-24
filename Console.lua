@@ -53,13 +53,13 @@ local function MainCommand( msg )
 		else
 			Me.db.typingEnabled = not Me.db.typingEnabled
 		end
-		Me.Typing_RefreshButton()
+		Me.Typing_OnSettingChanged()
 		Me.Print( "Typing indicator " .. ( Me.db.typingEnabled and "|cff00ff00enabled|r" or "|cffff0000disabled|r" ) .. "." )
 
 	else
 		Me.Print( "Emberhollow v" .. Me.version )
 		Me.PrintSystemMessage( "- /dice (XdY[+/-]Z) to roll dice, chainable (e.g. 2d6, d20+5, etc." )
-		Me.PrintSystemMessage( "- Move the \"is typing...\" bar and button in WoW's Edit Mode." )
+		Me.PrintSystemMessage( "- Move the \"is typing...\" bar in WoW's Edit Mode." )
 		Me.PrintSystemMessage( "- /ember marker, name the raid target icons (panel, syncs to your group)" )
 		Me.PrintSystemMessage( "- /ember minimap (on || off), show/hide the minimap button" )
 	end
