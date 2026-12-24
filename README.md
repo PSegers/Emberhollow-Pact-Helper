@@ -16,8 +16,8 @@ naming and minimap button are original.
    dice": matching faces colour the total green (crit), otherwise the higher die
    makes it orange (Hope) or purple (Fear).
 2. **"Typing..." indicator** — shows your group a small toast while you compose an
-   in-character message, plus a chat button to flag longer posts manually. Both are
-   positioned through WoW's built-in Edit Mode.
+   in-character message. Also shows group members typing with RPDice or Simply RP's
+   Typing Tracker. Positioned through WoW's built-in Edit Mode.
 3. **Marker naming** — give the eight raid target icons (Star … Skull) custom RP
    names, e.g. Skull = "The Cursed Altar", in a resizable panel (`/ember marker`).
    Names sync to your group; anyone can edit them.
@@ -48,11 +48,10 @@ raw rolls plus a plain-text `<Emberhollow>` summary.
 
 ## Moving the typing UI
 
-The "is typing..." bar and the toggle button are registered as native **Edit Mode**
-elements (via EditModeExpanded). Open Edit Mode and both appear as draggable frames —
-the bar shows a sample "Someone is typing..." so you can place it even when nobody
-is. Positions save per Edit Mode layout and restore on login, each with a per-frame
-Reset button.
+The "is typing..." bar is registered as a native **Edit Mode** element (via
+EditModeExpanded). Open Edit Mode and it appears as a draggable frame, showing a sample
+"Someone is typing..." so you can place it even when nobody is. Its position saves per
+Edit Mode layout and restores on login, with a Reset button.
 
 ## File layout
 
@@ -60,7 +59,8 @@ Reset button.
 | --- | --- |
 | `Core.lua` | Namespace, saved variables, addon-comm routing, shared helpers (window styling, launcher click). |
 | `Dice.lua` | Roll command, roll/result matching, chat filters, `RandomRoll` hook. |
-| `Typing.lua` | Typing detection, the toast and toggle button, their Edit Mode registration. |
+| `Typing.lua` | Typing detection, the toast and its Edit Mode registration, the typing timeout. |
+| `TypingOthers.lua` | Shows typing status from RPDice and Simply RP (receive-only). |
 | `Marker.lua` | The marker-naming panel, Clear All, and the `M` sync message handler. |
 | `Minimap.lua` | The LibDBIcon minimap button and addon-compartment entry. |
 | `Console.lua` | Slash command registration. |

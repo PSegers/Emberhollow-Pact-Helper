@@ -58,7 +58,7 @@ local function ColoredRoll( roll, min, max )
 end
 
 -- Duality dice colours (fixed green / orange / purple). The crit green matches
--- ColoredRoll's max-roll green.
+-- ColoredRoll's max-roll green. This is based on Daggerheart's system, which I'm a big fan of!
 local DUALITY_COLOR = {
 	dualityCritColor = { r = 0,    g = 1,    b = 0    },  -- matching dice (crit)
 	dualityHopeColor = { r = 1,    g = 0.5,  b = 0    },  -- with Hope
@@ -504,6 +504,7 @@ end
 -- <Emberhollow> broadcasts. The <Emberhollow> line exists only for players without the addon;
 -- anyone running it gets the rich version, so we always suppress the plain line.
 local function RollSystemFilter( self, event, msg, ... )
+    if Me.IsSecret ( msg ) then return false end
 	if msg:match( SYSTEM_ROLL_PATTERN ) then
 		return true
 	end
@@ -511,6 +512,7 @@ local function RollSystemFilter( self, event, msg, ... )
 end
 
 local function RollGroupFilter( self, event, msg, ... )
+    if Me.IsSecret ( msg ) then return false end
 	if msg:match( "^<Emberhollow> %S+ rolls" ) then
 		return true
 	end
@@ -519,6 +521,7 @@ end
 
 -- Incoming CHAT_MSG_SYSTEM: pick out roll results.
 local function OnSystemMessage( message )
+    if Me.IsSecret( message ) then return false end
 	local sender, roll, min, max = message:match( SYSTEM_ROLL_PATTERN )
 	if sender then
 		AddServerRoll( sender, tonumber( roll ), tonumber( min ), tonumber( max ) )

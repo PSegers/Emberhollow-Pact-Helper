@@ -1,8 +1,7 @@
 -- Emberhollow -- "Typing..." indicator
 --
 -- While you compose an IC message (say/emote/party/raid), a small toast tells your
--- group "<Name> is typing...". A chat button lets you flag a longer post manually
--- (stays lit until toggled off). All UI built in Lua, no XML.
+-- group "<Name> is typing...". All UI built in Lua, no XML.
 
 local _, Me = ...   -- shared addon table
 
@@ -20,13 +19,17 @@ local TRACKED_CHANNELS = {
 	RAID          = true,
 	RAID_WARNING  = true,
 }
+Me.TRACKED_CHANNELS = TRACKED_CHANNELS   -- also used by TypingOthers
 
 Me.WhoIsTyping = {}     -- ordered list of names currently typing
 
 local typingFrame       -- the toast that shows "<Name> is typing..."
-local typingButton      -- the manual toggle button
 local selfTyping = false   -- our last-broadcast typing state
 local editModePreview = false  -- true while holding a sample bar during Edit Mode
+local TYPING_TIMEOUT = 10  -- after 10 seconds of no message, we assume they're not typing anymore
+local typingExpires = {}  -- { name: time }
+local REPEAT_TIME = 3      -- while typing, re-announce at most this often (keeps us under the timeout)
+local lastSent = 0         -- when we last broadcast our typing state
 
 -- Broadcast our typing state to the group.
 local function SendTypingUpdate( typing )
@@ -79,8 +82,13 @@ local function RefreshToast()
 	end
 end
 
--- Add/remove a name from the typing list.
-local function SetTyping( name, typing )
+-- Add/remove a name from the typing list. Each call while typing restarts the timeout.
+function Me.SetTyping( name, typing )
+	typingExpires[name] = typing and ( GetTime() + TYPING_TIMEOUT ) or nil
+
+	-- Already listed: leave the order alone, or repeats would reshuffle the names.
+	if typing and tContains( Me.WhoIsTyping, name ) then return end
+
 	for i = #Me.WhoIsTyping, 1, -1 do
 		if Me.WhoIsTyping[i] == name then
 			table.remove( Me.WhoIsTyping, i )
@@ -92,17 +100,22 @@ local function SetTyping( name, typing )
 	RefreshToast()
 end
 
--- A chat edit box changed: decide whether we're "typing" and broadcast changes.
+-- Periodically checks whether someone's still typing, and removes those that aren't
+local function ExpireTyping()
+	local now = GetTime()
+	for name, expires in pairs( typingExpires ) do
+		if expires <= now then
+			Me.SetTyping( name, false )
+		end
+	end
+end
+
+-- A chat edit box changed: decide whether we're "typing" and broadcast changes, plus
+-- a repeat every few seconds for as long as the keystrokes keep coming.
 local function OnEditUpdate( editBox )
 	if not Me.db or not Me.db.typingEnabled then return end
-	if not Me.GroupChannel() then return end  -- not in a (home) group; nothing to tell
-
-	-- Manual flag overrides the auto-detection.
-	if typingButton and typingButton.manual then
-		if not selfTyping then
-			selfTyping = true
-			SendTypingUpdate( true )
-		end
+	if not Me.GroupChannel() then  -- not in a (home) group; nothing to tell
+		selfTyping = false
 		return
 	end
 
@@ -112,42 +125,12 @@ local function OnEditUpdate( editBox )
 
 	local typing = hasText and TRACKED_CHANNELS[chatType] and editBox:HasFocus() and true or false
 
-	if typing ~= selfTyping then
+	local now = GetTime()
+	if typing ~= selfTyping or ( typing and now - lastSent >= REPEAT_TIME ) then
 		selfTyping = typing
+		lastSent = now
 		SendTypingUpdate( typing )
 	end
-end
-
--- Manual toggle button click.
-local function OnButtonClick( self )
-	self.manual = not self.manual
-
-	if self.Timer then
-		self.Timer:Cancel()
-		self.Timer = nil
-	end
-
-	if self.manual then
-		self.icon:SetTexture( "Interface/Buttons/UI-GuildButton-PublicNote-Up" )
-		-- Re-pulse the alert every few minutes so you don't forget it's on.
-		self.Timer = C_Timer.NewTicker( 60, function()
-			if self:IsShown() then
-				self.alert:Show()
-			end
-		end )
-		selfTyping = true
-		SendTypingUpdate( true )
-	else
-		self.icon:SetTexture( "Interface/Buttons/UI-GuildButton-PublicNote-Disabled" )
-		self.alert:Hide()
-		selfTyping = false
-		SendTypingUpdate( false )
-	end
-
-	if GameTooltip:IsOwned( self ) then
-		self:GetScript( "OnEnter" )( self )
-	end
-	PlaySound( SOUNDKIT.IG_CHAT_EMOTE_BUTTON )
 end
 
 -- Build the toast frame.
@@ -181,90 +164,15 @@ local function CreateToastFrame()
 	typingFrame = f
 end
 
--- Anchor the toggle button at its default spot under the chat tab.
-local function AnchorButtonDefault()
-	typingButton:ClearAllPoints()
-	typingButton:SetPoint( "TOP", ChatFrame1Tab, "BOTTOM", 0, -4 )
-end
-
--- Build the manual-toggle chat button.
-local function CreateToggleButton()
-	local b = CreateFrame( "Button", "EmberhollowTypingButton", UIParent )
-	b:SetSize( 27, 26 )
-	-- MEDIUM so the button draws above an opaque chat background (LOW hides behind it).
-	b:SetFrameStrata( "MEDIUM" )
-	b:SetPoint( "TOP", ChatFrame1Tab, "BOTTOM", 0, -4 )
-
-	-- Build state textures via SetAtlas; the Set*Atlas button shortcuts aren't on
-	-- every client build.
-	local normal = b:CreateTexture( nil, "BACKGROUND" )
-	normal:SetAtlas( "chatframe-button-up", true )
-	normal:SetAllPoints( b )
-	b:SetNormalTexture( normal )
-
-	local pushed = b:CreateTexture( nil, "BACKGROUND" )
-	pushed:SetAtlas( "chatframe-button-down", true )
-	pushed:SetAllPoints( b )
-	b:SetPushedTexture( pushed )
-
-	local highlight = b:CreateTexture( nil, "HIGHLIGHT" )
-	highlight:SetAtlas( "chatframe-button-highlight", true )
-	highlight:SetAllPoints( b )
-	highlight:SetBlendMode( "ADD" )
-	b:SetHighlightTexture( highlight )
-
-	local icon = b:CreateTexture( nil, "OVERLAY" )
-	icon:SetTexture( "Interface/Buttons/UI-GuildButton-PublicNote-Disabled" )
-	icon:SetSize( 16, 16 )
-	icon:SetPoint( "CENTER" )
-	b.icon = icon
-
-	local alert = b:CreateTexture( nil, "OVERLAY" )
-	alert:SetAtlas( "chatframe-button-highlightalert", true )
-	alert:SetPoint( "CENTER" )
-	alert:SetBlendMode( "ADD" )
-	alert:Hide()
-	b.alert = alert
-
-	b.manual = false
-
-	-- Mouse for click + tooltip; positioning is handled by Edit Mode, not a drag.
-	b:EnableMouse( true )
-
-	b:SetScript( "OnClick", OnButtonClick )
-	b:SetScript( "OnEnter", function( self )
-		GameTooltip:SetOwner( self, "ANCHOR_RIGHT" )
-		GameTooltip:ClearLines()
-		if self.manual then
-			GameTooltip:AddLine( "Status: |cFFFF0000Typing|r", 1, 1, 1, true )
-			GameTooltip:AddLine( "You've flagged that you're writing a post to your group.", 1, 0.81, 0, true )
-		else
-			GameTooltip:AddLine( "Status: |cFF00FF00Not Typing|r", 1, 1, 1, true )
-			GameTooltip:AddLine( "Click to flag that you're writing a longer post.", 1, 0.81, 0, true )
-		end
-		GameTooltip:Show()
-	end )
-	b:SetScript( "OnLeave", function() GameTooltip:Hide() end )
-
-	typingButton = b
-	AnchorButtonDefault()
-end
-
--- Register the toast bar + toggle button with Edit Mode so both can be repositioned
--- natively (spot saved per layout). No-op if EditModeExpanded is missing.
-local function RegisterFramesWithEditMode()
+-- Register the toast bar with Edit Mode so it can be repositioned natively
+-- (spot saved per layout). No-op if EditModeExpanded is missing.
+local function RegisterFrameWithEditMode()
 	if not EditModeExpanded or not Me.db then return end
 
 	EditModeExpanded:RegisterFrame(
 		typingFrame,
 		"Emberhollow: \"is typing...\" bar",
 		Me.db.typingBarEditMode,
-		UIParent, "BOTTOMLEFT", true
-	)
-	EditModeExpanded:RegisterFrame(
-		typingButton,
-		"Emberhollow: typing button",
-		Me.db.typingButtonEditMode,
 		UIParent, "BOTTOMLEFT", true
 	)
 
@@ -289,28 +197,21 @@ end
 -- Addon-comm handler: someone else's typing state changed. (Called from Core.)
 function Me.Typing_OnTyping( sender, typing )
 	if not Me.db.typingEnabled then return end
-	SetTyping( sender, typing )
+	Me.SetTyping( sender, typing )
 end
 
--- Show or hide the manual toggle button per the current setting.
-function Me.Typing_RefreshButton()
-	if not typingButton then return end
-	if Me.db.typingEnabled then
-		typingButton:Show()
-	else
-		typingButton:Hide()
-		-- Don't leave the group thinking we're still typing.
-		if selfTyping then
-			selfTyping = false
-			SendTypingUpdate( false )
-		end
+-- The setting changed (/ember typing). When turned off, don't leave the group
+-- thinking we're still typing.
+function Me.Typing_OnSettingChanged()
+	if not Me.db.typingEnabled and selfTyping then
+		selfTyping = false
+		SendTypingUpdate( false )
 	end
 end
 
 function Me.Typing_Init()
 	CreateToastFrame()
-	CreateToggleButton()
-	RegisterFramesWithEditMode()
+	RegisterFrameWithEditMode()
 
 	-- Hook every chat edit box. pcall-wrapped so a bug here can never block chatting.
 	local function SafeEditUpdate( editBox )
@@ -331,11 +232,12 @@ function Me.Typing_Init()
 		for i = #Me.WhoIsTyping, 1, -1 do
 			local name = Me.WhoIsTyping[i]
 			if not UnitInParty( name ) and not UnitInRaid( name ) then
+				typingExpires[name] = nil
 				table.remove( Me.WhoIsTyping, i )
 			end
 		end
 		RefreshToast()
 	end )
 
-	Me.Typing_RefreshButton()
+	C_Timer.NewTicker( 1, ExpireTyping )  -- Run the expire every second
 end
