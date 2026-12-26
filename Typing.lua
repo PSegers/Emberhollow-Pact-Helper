@@ -83,19 +83,22 @@ local function RefreshToast()
 end
 
 -- Add/remove a name from the typing list. Each call while typing restarts the timeout.
-function Me.SetTyping( name, typing )
-	typingExpires[name] = typing and ( GetTime() + TYPING_TIMEOUT ) or nil
+function Me.SetTyping( sender, typing, channel )
+    local displayName = Me.TRPName( sender )
+
+    -- Keep the table keyed by the unique OOC Name-Realm, otherwise you might start corrupting the data
+    typingExpires[sender] = typing and (GetTime() + TYPING_TIMEOUT) or nil
 
 	-- Already listed: leave the order alone, or repeats would reshuffle the names.
-	if typing and tContains( Me.WhoIsTyping, name ) then return end
+	if typing and tContains( Me.WhoIsTyping, displayName ) then return end
 
 	for i = #Me.WhoIsTyping, 1, -1 do
-		if Me.WhoIsTyping[i] == name then
+		if Me.WhoIsTyping[i] == displayName then
 			table.remove( Me.WhoIsTyping, i )
 		end
 	end
 	if typing then
-		table.insert( Me.WhoIsTyping, name )
+		table.insert( Me.WhoIsTyping, displayName )
 	end
 	RefreshToast()
 end
@@ -113,7 +116,6 @@ end
 -- A chat edit box changed: decide whether we're "typing" and broadcast changes, plus
 -- a repeat every few seconds for as long as the keystrokes keep coming.
 local function OnEditUpdate( editBox )
-	if not Me.db or not Me.db.typingEnabled then return end
 	if not Me.GroupChannel() then  -- not in a (home) group; nothing to tell
 		selfTyping = false
 		return
@@ -191,21 +193,6 @@ local function RegisterFrameWithEditMode()
 			end
 			RefreshToast()
 		end )
-	end
-end
-
--- Addon-comm handler: someone else's typing state changed. (Called from Core.)
-function Me.Typing_OnTyping( sender, typing )
-	if not Me.db.typingEnabled then return end
-	Me.SetTyping( sender, typing )
-end
-
--- The setting changed (/ember typing). When turned off, don't leave the group
--- thinking we're still typing.
-function Me.Typing_OnSettingChanged()
-	if not Me.db.typingEnabled and selfTyping then
-		selfTyping = false
-		SendTypingUpdate( false )
 	end
 end
 

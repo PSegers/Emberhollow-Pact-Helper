@@ -18,6 +18,8 @@ Libs/LibDataBroker-1.1/LibDataBroker-1.1.lua
 Libs/LibDBIcon-1.0/lib.xml
 Libs/EditModeExpanded-1.0/EditModeExpanded-1.0.xml
 
+## OptionalDeps: totalRP3
+
 Core.lua
 Dice.lua
 Typing.lua

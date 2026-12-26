@@ -17,8 +17,6 @@ local SEP = "\t"
 
 -- Default saved variables.
 local DB_DEFAULTS = {
-	typingEnabled = true,   -- broadcast/show the "is typing..." indicator
-
 	-- Edit Mode position store for the typing bar (owned by EditModeExpanded).
 	typingBarEditMode = {},
 
@@ -34,6 +32,24 @@ local DB_DEFAULTS = {
 -- such as during combat and such. We add this so the addon doesn't cuase lua errors
 function Me.IsSecret( value )
     return issecretvalue and issecretvalue( value ) or false
+end
+
+-- Turns a name (Name-Realm) into either the First Name of their TRP profile or their OOC Name without realm.
+function Me.TRPName( sender )
+    -- Fetch the name from TRP3 if at all possible
+    if TRP3_API and TRP3_API.register and TRP3_API.register.isUnitIDKnown(sender) then
+        local profile = TRP3_API.register.getUnitIDProfile(sender)
+        if profile and profile.characteristics and profile.characteristics.FN and profile.characteristics.FN ~= "" then
+            displayName = profile.characteristics.FN
+        end
+    end
+
+    -- Ambiguate (remove the realm name) if we didn't get a TRP3 name
+    if displayName then
+        return displayName
+    else
+        return Ambiguate(sender, "short")
+    end
 end
 
 -- Print a system message to every chat frame showing the given channel (default
@@ -134,14 +150,11 @@ function Me.SendComm( ... )
 end
 
 -- Route an incoming addon message to the right handler.
-local function OnAddonMessage( prefix, text, _channel, sender )
+local function OnAddonMessage( prefix, text, channel, sender )
 	if Me.IsSecret( prefix ) or Me.IsSecret( text ) or Me.IsSecret( sender ) then return end
 	if prefix ~= Me.PREFIX then return end
 
-	-- Drop the realm tag (best-effort cross-realm).
-	if sender:find( "-" ) then
-		sender = sender:match( "(.+)%-" )
-	end
+	print( channel )
 
 	-- Never react to our own broadcasts.
 	if sender == UnitName( "player" ) then return end
@@ -164,7 +177,7 @@ local function OnAddonMessage( prefix, text, _channel, sender )
 		-- compound roll: spec ("count:sides,..."), mod
 		Me.Dice_OnCompoundRollMessage( sender, fields[1], tonumber( fields[2] ) )
 	elseif msgtype == "T" then
-		Me.Typing_OnTyping( sender, fields[1] == "1" )
+		Me.SetTyping( sender, fields[1] == "1", channel )
 	elseif msgtype == "M" then
 		-- marker name: index (1-8), name (empty to clear)
 		if Me.Marker_OnMessage then
@@ -218,7 +231,7 @@ bootstrap:SetScript( "OnEvent", function( self, event, arg1 )
 
 		SafeInit( "Dice", Me.Dice_Init )
 		SafeInit( "Typing", Me.Typing_Init )
-		SafeInit("TypingOthers", Me.TypingOthers_Init)
+		SafeInit( "TypingOthers", Me.TypingOthers_Init)
 		SafeInit( "Marker", Me.Marker_Init )
 		SafeInit( "Minimap", Me.Minimap_Init )
 		SafeInit( "Console", Me.Console_Init )
@@ -233,3 +246,4 @@ bootstrap:SetScript( "OnEvent", function( self, event, arg1 )
 		end
 	end
 end )
+

@@ -45,9 +45,6 @@ local function ColoredRoll( roll, min, max )
 		max = min
 		min = 1
 	end
-	if min == 1 and max < 10 then
-		return roll
-	end
 	if roll == min then
 		return "|cffff0000" .. roll .. "|r"
 	end
@@ -76,6 +73,7 @@ end
 
 -- Build the human-readable roll line. `you` picks "You roll" vs "<Name> rolls".
 local function FormatRoll( name, you, count, sides, mod, rolls )
+	local displayName = Me.TRPName( name )
 	local sum = 0
 	for _, v in ipairs( rolls ) do
 		sum = sum + v
@@ -105,15 +103,7 @@ local function FormatRoll( name, you, count, sides, mod, rolls )
 
 		rollstring = Die( 1 )
 		for i = 2, count do
-			if i == count then
-				if count > 2 then
-					rollstring = rollstring .. ", and " .. Die( i )
-				else
-					rollstring = rollstring .. " and " .. Die( i )
-				end
-			else
-				rollstring = rollstring .. ", " .. Die( i )
-			end
+			rollstring = rollstring .. ", " .. Die( i )
 		end
 
 		local total = sum + mod
@@ -134,12 +124,13 @@ local function FormatRoll( name, you, count, sides, mod, rolls )
 	if you then
 		return "You roll " .. rollstring
 	end
-	return name .. " rolls " .. rollstring
+	return displayName .. " rolls " .. rollstring
 end
 
 -- Build the line for a compound roll (more than one kind of die, e.g. "2d6+1d6+7d12+25").
 -- Same-sided terms are already merged by the parser, so 2d6+1d6 shows as one "3D6".
-local function FormatCompoundRoll( name, you, groups, mod, rolls )
+local function FormatCompoundRoll( sender, you, groups, mod, rolls )
+	local displayName = Me.TRPName( sender )
 	local sum = 0
 	for _, v in ipairs( rolls ) do
 		sum = sum + v
@@ -169,59 +160,30 @@ local function FormatCompoundRoll( name, you, groups, mod, rolls )
 	if you then
 		return "You roll " .. body
 	end
-	return name .. " rolls " .. body
-end
-
--- Strip colour codes for the plain-text group broadcast.
-local function StripMessage( msg )
-	msg = msg:gsub( "|c%x%x%x%x%x%x%x%x", "" )
-	msg = msg:gsub( "|r", "" )
-	return msg
+	return displayName .. " rolls " .. body
 end
 
 -- Print a matched roll, and (if it's ours) broadcast a plain-text copy for non-addon members.
-local function PrintDiceRoll( name, count, sides, mod, rolls, broadcast )
-	local isSelf = ( UnitName( "player" ) == name )
+local function PrintDiceRoll( sender, count, sides, mod, rolls )
+	local isSelf = ( UnitName( "player" ) == sender )
 
-	if IsInGroup() or not isSelf then
-		local message = FormatRoll( name, false, count, sides, mod, rolls )
-
-		if broadcast and IsInGroup() and isSelf then
-			local channel = IsInRaid() and "RAID" or "PARTY"
-			local _, language = GetLanguageByIndex( 1 )
-			SendChatMessage( "<Emberhollow> " .. StripMessage( message ), channel, language )
-		end
-
-		Me.PrintSystemMessage( message )
-	else
-		Me.PrintSystemMessage( FormatRoll( name, true, count, sides, mod, rolls ) )
-	end
+	local showAsYou = isSelf and not IsInGroup()
+	Me.PrintSystemMessage( FormatRoll( sender, showAsYou, count, sides, mod, rolls ) )
 end
 
 -- Same as PrintDiceRoll, for a compound roll.
-local function PrintCompoundRoll( name, groups, mod, rolls, broadcast )
-	local isSelf = ( UnitName( "player" ) == name )
+local function PrintCompoundRoll( sender, groups, mod, rolls )
+	local isSelf = ( UnitName( "player" ) == sender )
 
-	if IsInGroup() or not isSelf then
-		local message = FormatCompoundRoll( name, false, groups, mod, rolls )
-
-		if broadcast and IsInGroup() and isSelf then
-			local channel = IsInRaid() and "RAID" or "PARTY"
-			local _, language = GetLanguageByIndex( 1 )
-			SendChatMessage( "<Emberhollow> " .. StripMessage( message ), channel, language )
-		end
-
-		Me.PrintSystemMessage( message )
-	else
-		Me.PrintSystemMessage( FormatCompoundRoll( name, true, groups, mod, rolls ) )
-	end
+	local showAsYou = isSelf and not IsInGroup()
+	Me.PrintSystemMessage( FormatCompoundRoll( sender, showAsYou, groups, mod, rolls ) )
 end
 
 -- Print a vanilla (single, un-described) server roll.
 local function PrintRoll( data )
 	if data.handled then return end
 	data.handled = true
-	Me.PrintSystemMessage( string.format( RANDOM_ROLL_RESULT, data.name, data.roll, data.min, data.max ) )
+	Me.PrintSystemMessage( string.format( RANDOM_ROLL_RESULT, data.sender, data.roll, data.min, data.max ) )
 end
 
 -- Drop queue entries older than CLEAN_TIME.
@@ -252,9 +214,9 @@ local function ExpectedDice( r )
 end
 
 -- Pair pending roll descriptors with the raw server rolls we've seen.
-local function CheckRolls( name )
-	local rollInfo    = playerRollInfo[name]
-	local serverRolls = playerServerRolls[name]
+local function CheckRolls( sender )
+	local rollInfo    = playerRollInfo[sender]
+	local serverRolls = playerServerRolls[sender]
 
 	CleanRollTable( rollInfo )
 	CleanRollTable( serverRolls )
@@ -303,9 +265,9 @@ local function CheckRolls( name )
 				table.remove( serverRolls, 1 )
 			end
 			if r.compound then
-				PrintCompoundRoll( name, r.groups, r.mod, rolls, true )
+				PrintCompoundRoll( sender, r.groups, r.mod, rolls, true )
 			else
-				PrintDiceRoll( name, r.count, r.max, r.mod, rolls, true )
+				PrintDiceRoll( sender, r.count, r.max, r.mod, rolls, true )
 			end
 		end
 
@@ -314,9 +276,9 @@ local function CheckRolls( name )
 end
 
 -- Record an intended roll (ours or announced over comms).
-local function AddRollInfo( name, count, min, max, mod, vanilla )
-	playerRollInfo[name] = playerRollInfo[name] or {}
-	table.insert( playerRollInfo[name], {
+local function AddRollInfo( sender, count, min, max, mod, vanilla )
+	playerRollInfo[sender] = playerRollInfo[sender] or {}
+	table.insert( playerRollInfo[sender], {
 		count = count or 1,
 		min   = min or 1,
 		max   = max or 100,
@@ -324,27 +286,31 @@ local function AddRollInfo( name, count, min, max, mod, vanilla )
 		v     = vanilla,
 		time  = GetTime(),
 	} )
-	CheckRolls( name )
+	CheckRolls( sender )
 end
 
 -- Record an intended compound roll (ours or announced over comms).
-local function AddCompoundRollInfo( name, groups, mod )
-	playerRollInfo[name] = playerRollInfo[name] or {}
-	table.insert( playerRollInfo[name], {
+local function AddCompoundRollInfo( sender, groups, mod )
+	playerRollInfo[sender] = playerRollInfo[sender] or {}
+	table.insert( playerRollInfo[sender], {
 		compound = true,
 		groups   = groups,
 		mod      = mod or 0,
 		time     = GetTime(),
 	} )
-	CheckRolls( name )
+	CheckRolls( sender )
 end
 
 -- Record a raw server roll result.
-local function AddServerRoll( name, roll, min, max )
-	playerServerRolls[name] = playerServerRolls[name] or {}
+local function AddServerRoll( sender, roll, min, max )
+	playerServerRolls[sender] = playerServerRolls[sender] or {}
 	local data = {
-		name = name, roll = roll, min = min, max = max,
-		time = GetTime(), handled = false,
+		sender = sender,
+		roll = roll,
+		min = min,
+		max = max,
+		time = GetTime(),
+		handled = false,
 	}
 
 	-- If nothing claims this roll within the grace period, print it raw.
@@ -352,8 +318,8 @@ local function AddServerRoll( name, roll, min, max )
 		PrintRoll( data )
 	end )
 
-	table.insert( playerServerRolls[name], data )
-	CheckRolls( name )
+	table.insert( playerServerRolls[sender], data )
+	CheckRolls( sender )
 end
 
 -- Announce an intended roll to the group and stash it locally.

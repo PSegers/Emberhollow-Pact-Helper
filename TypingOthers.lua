@@ -36,8 +36,6 @@ local CHAT_EVENTS = {
 }
 
 local function OnEvent( _, event, ... )
-	if not Me.db.typingEnabled then return end
-
 	if event == "CHAT_MSG_ADDON" then
 		local prefix, text, channel, sender = ...
 		if Me.IsSecret( prefix ) or Me.IsSecret( text ) or Me.IsSecret( sender ) then return end
@@ -46,15 +44,14 @@ local function OnEvent( _, event, ... )
 		if not translator then return end
 		if channel ~= "PARTY" and channel ~= "RAID" then return end
 
-		local name = Ambiguate( sender, "short" )
-		if name ~= UnitName( "player" ) then
-			translator( name, text )
+		if sender ~= UnitName( "player" ) then
+			translator( sender, text )
 		end
 	else
 		-- Their post arrived, so don't wait for the timeout.
 		local _, sender = ...
 		if Me.IsSecret( sender ) then return end
-		Me.SetTyping( Ambiguate( sender, "short" ), false )
+		Me.SetTyping( sender, false )
 	end
 end
 
