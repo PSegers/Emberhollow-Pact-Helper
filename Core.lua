@@ -26,6 +26,16 @@ local DB_DEFAULTS = {
 
 	-- Minimap button state (owned by LibDBIcon).
 	minimap = { hide = false },
+
+	-- Which addons the typing indicator listens to (from others)
+	channels = {
+		SAY          = true,
+		EMOTE        = true,
+		YELL         = true,
+		PARTY        = true,
+		RAID         = true,
+		RAID_WARNING = true,
+	}
 }
 
 -- This is new since Midnight. "IsSecret" checks whether the message is allowed to be sent
@@ -205,6 +215,10 @@ bootstrap:SetScript( "OnEvent", function( self, event, arg1 )
 			end
 		end
 		Me.db = EmberhollowPactHelperDB
+
+		if Me.InitOptions then
+			Me.InitOptions()
+		end
 
 	elseif event == "PLAYER_LOGIN" then
 		C_ChatInfo.RegisterAddonMessagePrefix( Me.PREFIX )

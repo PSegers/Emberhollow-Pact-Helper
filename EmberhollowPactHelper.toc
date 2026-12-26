@@ -27,3 +27,4 @@ TypingOthers.lua
 Marker.lua
 Minimap.lua
 Console.lua
+Options.lua
