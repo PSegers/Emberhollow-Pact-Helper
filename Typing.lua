@@ -32,8 +32,8 @@ local REPEAT_TIME = 3      -- while typing, re-announce at most this often (keep
 local lastSent = 0         -- when we last broadcast our typing state
 
 -- Broadcast our typing state to the group.
-local function SendTypingUpdate( typing )
-	Me.SendComm( "T", typing )
+local function SendTypingUpdate( typing, chatType )
+	Me.SendComm( "T", typing, chatType )
 end
 
 -- Show/refresh the toast for who's typing, or fade it out when nobody is.
@@ -131,7 +131,7 @@ local function OnEditUpdate( editBox )
 	if typing ~= selfTyping or ( typing and now - lastSent >= REPEAT_TIME ) then
 		selfTyping = typing
 		lastSent = now
-		SendTypingUpdate( typing )
+		SendTypingUpdate( typing, chatType )
 	end
 end
 

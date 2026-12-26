@@ -154,8 +154,6 @@ local function OnAddonMessage( prefix, text, channel, sender )
 	if Me.IsSecret( prefix ) or Me.IsSecret( text ) or Me.IsSecret( sender ) then return end
 	if prefix ~= Me.PREFIX then return end
 
-	print( channel )
-
 	-- Never react to our own broadcasts.
 	if sender == UnitName( "player" ) then return end
 
@@ -177,7 +175,7 @@ local function OnAddonMessage( prefix, text, channel, sender )
 		-- compound roll: spec ("count:sides,..."), mod
 		Me.Dice_OnCompoundRollMessage( sender, fields[1], tonumber( fields[2] ) )
 	elseif msgtype == "T" then
-		Me.SetTyping( sender, fields[1] == "1", channel )
+		Me.SetTyping( sender, fields[1] == "1", fields[2] )
 	elseif msgtype == "M" then
 		-- marker name: index (1-8), name (empty to clear)
 		if Me.Marker_OnMessage then
