@@ -32,8 +32,8 @@ local REPEAT_TIME = 3      -- while typing, re-announce at most this often (keep
 local lastSent = 0         -- when we last broadcast our typing state
 
 -- Broadcast our typing state to the group.
-local function SendTypingUpdate( typing )
-	Me.SendComm( "T", typing )
+local function SendTypingUpdate( typing, chatType )
+	Me.SendComm( "T", typing, chatType )
 end
 
 -- Show/refresh the toast for who's typing, or fade it out when nobody is.
@@ -82,20 +82,66 @@ local function RefreshToast()
 	end
 end
 
+-- Many WoW API functions use a 'unitName' instead of the sender. This is stuff like "party1" for the first
+-- person in a party. We can use some magic to figure out who is who though, and thus get the correct unit group name.
+local function FindGroupUnitName(sender)
+	local shortSender = Ambiguate(sender, "short")
+	local prefix = IsInRaid() and "raid" or "party"
+	local count = GetNumGroupMembers()
+
+	for i = 1, count do
+		local unit = prefix .. i
+		if UnitExists(unit) and Ambiguate(GetUnitName(unit, true), "short") == shortSender then
+			return unit
+		end
+	end
+	return nil
+end
+
+-- We use the Interact range (Inspect) to simulate /say distance. /Say is 25yards, so Inspect's 28 is the closest we have.
+local function IsInSayRange(groupUnitName)
+	if not groupUnitName then return false end
+	-- distIndex: 1 = Inspect (~28y), 2 = Trade (~8-11y), 3 = Duel (~10y), 4 = Follow (~28y)
+	return CheckInteractDistance(groupUnitName, 1) and true or false
+end
+
+-- Checks the id of the zone the target is in, compared to the player's.
+local function IsInSameZone(groupUnitName)
+	if not groupUnitName then return false end
+
+	local myMap = C_Map.GetBestMapForUnit("player")
+	local theirMap = C_Map.GetBestMapForUnit(groupUnitName)
+	if myMap and theirMap then
+		return myMap == theirMap
+	end
+	return false
+end
+
 -- Add/remove a name from the typing list. Each call while typing restarts the timeout.
-function Me.SetTyping( name, typing )
-	typingExpires[name] = typing and ( GetTime() + TYPING_TIMEOUT ) or nil
+function Me.SetTyping( sender, typing, channel )
+    local displayName = Me.TRPName( sender )
+	local groupUnitName = FindGroupUnitName( sender )
+
+	-- RAID and PARTY are anywhere, so we don't range-check those
+	-- YELL is zone wide
+	if channel == "YELL" and not IsInSameZone(groupUnitName) then return end
+
+	-- SAY and EMOTE are range-checked
+	if (channel == "SAY" or channel == "EMOTE") and not IsInSayRange(groupUnitName) then return end
+
+    -- Keep the table keyed by the unique OOC Name-Realm, otherwise you might start corrupting the data
+    typingExpires[sender] = typing and (GetTime() + TYPING_TIMEOUT) or nil
 
 	-- Already listed: leave the order alone, or repeats would reshuffle the names.
-	if typing and tContains( Me.WhoIsTyping, name ) then return end
+	if typing and tContains( Me.WhoIsTyping, displayName ) then return end
 
 	for i = #Me.WhoIsTyping, 1, -1 do
-		if Me.WhoIsTyping[i] == name then
+		if Me.WhoIsTyping[i] == displayName then
 			table.remove( Me.WhoIsTyping, i )
 		end
 	end
 	if typing then
-		table.insert( Me.WhoIsTyping, name )
+		table.insert( Me.WhoIsTyping, displayName )
 	end
 	RefreshToast()
 end
@@ -113,7 +159,6 @@ end
 -- A chat edit box changed: decide whether we're "typing" and broadcast changes, plus
 -- a repeat every few seconds for as long as the keystrokes keep coming.
 local function OnEditUpdate( editBox )
-	if not Me.db or not Me.db.typingEnabled then return end
 	if not Me.GroupChannel() then  -- not in a (home) group; nothing to tell
 		selfTyping = false
 		return
@@ -129,7 +174,7 @@ local function OnEditUpdate( editBox )
 	if typing ~= selfTyping or ( typing and now - lastSent >= REPEAT_TIME ) then
 		selfTyping = typing
 		lastSent = now
-		SendTypingUpdate( typing )
+		SendTypingUpdate( typing, chatType )
 	end
 end
 
@@ -191,21 +236,6 @@ local function RegisterFrameWithEditMode()
 			end
 			RefreshToast()
 		end )
-	end
-end
-
--- Addon-comm handler: someone else's typing state changed. (Called from Core.)
-function Me.Typing_OnTyping( sender, typing )
-	if not Me.db.typingEnabled then return end
-	Me.SetTyping( sender, typing )
-end
-
--- The setting changed (/ember typing). When turned off, don't leave the group
--- thinking we're still typing.
-function Me.Typing_OnSettingChanged()
-	if not Me.db.typingEnabled and selfTyping then
-		selfTyping = false
-		SendTypingUpdate( false )
 	end
 end
 

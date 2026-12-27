@@ -17,8 +17,6 @@ local SEP = "\t"
 
 -- Default saved variables.
 local DB_DEFAULTS = {
-	typingEnabled = true,   -- broadcast/show the "is typing..." indicator
-
 	-- Edit Mode position store for the typing bar (owned by EditModeExpanded).
 	typingBarEditMode = {},
 
@@ -34,6 +32,89 @@ local DB_DEFAULTS = {
 -- such as during combat and such. We add this so the addon doesn't cuase lua errors
 function Me.IsSecret( value )
     return issecretvalue and issecretvalue( value ) or false
+end
+
+-- Turns a regular name "Tyrantula" into "Tyrantula-ArgentDawn" which is needed for stuff like TRP
+function Me.ResolveFullName( name )
+	if not name or name == "" then return name end
+	if name:find( "-" ) then return name end
+
+	-- 1. Check party/raid first (handles cross-realm players)
+	if IsInGroup() then
+		local prefix = IsInRaid() and "raid" or "party"
+		for i = 1, GetNumGroupMembers() do
+			local unit = prefix .. i
+			if UnitExists( unit ) and UnitName( unit ) == name then
+				local fullName = GetUnitName( unit, true )
+				if fullName and not fullName:find( "-" ) then
+					return fullName .. "-" .. GetNormalizedRealmName()
+				end
+				return fullName
+			end
+		end
+	end
+
+	-- 2. Fallback: assume same realm
+	return name .. "-" .. GetNormalizedRealmName()
+end
+
+function Me.ToWoWColour( text, hexColor )
+	if hexColor and hexColor ~= "" then
+		-- Strip a leading '#' just in case
+		hexColor = hexColor:gsub("^#", "")
+		return "|cff" .. hexColor .. text .. "|r"
+	end
+	return text
+end
+
+-- Turns a name (Name-Realm) into either the First Name of their TRP profile or their OOC Name without realm.
+function Me.TRPName( sender, length )
+	-- length is either "short" or "full"
+    local firstName -- added local so it doesn't leak globally or keep stale values
+	local lastName
+	local fullName
+	local nameColour
+
+    -- Fetch the name from TRP3 if at all possible
+    if TRP3_API and TRP3_API.register then
+		local characteristics = nil
+		local profile = nil
+		if Me.IsSelf(sender) then
+			-- The player itself is handled a bit different, for some reason
+			profile = TRP3_API.profile.getPlayerCurrentProfile()
+			if profile ~= nil then
+				characteristics = profile.player.characteristics
+			end
+		else
+			profile = TRP3_API.register.getUnitIDProfile(sender)
+			if profile ~= nil then
+				characteristics = profile.characteristics
+			end
+		end
+
+        if characteristics then
+			firstName = characteristics.FN or ""
+			lastName = characteristics.LN or ""
+			nameColour = characteristics.CH or ""
+		end
+    end
+
+    -- Ambiguate (remove the realm name) if we didn't get a TRP3 name
+    if firstName and firstName ~= "" then
+		if lastName ~= "" then
+			fullName = firstName .. " " .. lastName
+		else
+			fullName = firstName
+		end
+		if length == nil or length == "short" then return firstName end
+		return Me.ToWoWColour(fullName, nameColour)
+    else
+        return Ambiguate(sender, "short")
+    end
+end
+
+function Me.IsSelf( sender )
+	return UnitName( "player" ) == Ambiguate(sender, "short")
 end
 
 -- Print a system message to every chat frame showing the given channel (default
@@ -134,17 +215,12 @@ function Me.SendComm( ... )
 end
 
 -- Route an incoming addon message to the right handler.
-local function OnAddonMessage( prefix, text, _channel, sender )
+local function OnAddonMessage( prefix, text, channel, sender )
 	if Me.IsSecret( prefix ) or Me.IsSecret( text ) or Me.IsSecret( sender ) then return end
 	if prefix ~= Me.PREFIX then return end
 
-	-- Drop the realm tag (best-effort cross-realm).
-	if sender:find( "-" ) then
-		sender = sender:match( "(.+)%-" )
-	end
-
 	-- Never react to our own broadcasts.
-	if sender == UnitName( "player" ) then return end
+	if Me.IsSelf(sender) then return end
 
 	local fields = { strsplit( SEP, text ) }
 	local msgtype = table.remove( fields, 1 )
@@ -164,7 +240,7 @@ local function OnAddonMessage( prefix, text, _channel, sender )
 		-- compound roll: spec ("count:sides,..."), mod
 		Me.Dice_OnCompoundRollMessage( sender, fields[1], tonumber( fields[2] ) )
 	elseif msgtype == "T" then
-		Me.Typing_OnTyping( sender, fields[1] == "1" )
+		Me.SetTyping( sender, fields[1] == "1", fields[2] )
 	elseif msgtype == "M" then
 		-- marker name: index (1-8), name (empty to clear)
 		if Me.Marker_OnMessage then
@@ -218,7 +294,7 @@ bootstrap:SetScript( "OnEvent", function( self, event, arg1 )
 
 		SafeInit( "Dice", Me.Dice_Init )
 		SafeInit( "Typing", Me.Typing_Init )
-		SafeInit("TypingOthers", Me.TypingOthers_Init)
+		SafeInit( "TypingOthers", Me.TypingOthers_Init)
 		SafeInit( "Marker", Me.Marker_Init )
 		SafeInit( "Minimap", Me.Minimap_Init )
 		SafeInit( "Console", Me.Console_Init )
@@ -233,3 +309,4 @@ bootstrap:SetScript( "OnEvent", function( self, event, arg1 )
 		end
 	end
 end )
+

@@ -4,8 +4,7 @@
 -- of multiple dice or modifiers. To show a rich roll we (1) broadcast the intended
 -- roll to the group, (2) drive RandomRoll() once per die for real server randomness,
 -- (3) hide the raw system lines and match them back to the intent, then print one
--- formatted line. Players without the addon still see the raw rolls plus an optional
--- plain-text <Emberhollow> summary.
+-- formatted line.
 
 local _, Me = ...
 
@@ -45,9 +44,6 @@ local function ColoredRoll( roll, min, max )
 		max = min
 		min = 1
 	end
-	if min == 1 and max < 10 then
-		return roll
-	end
 	if roll == min then
 		return "|cffff0000" .. roll .. "|r"
 	end
@@ -74,8 +70,9 @@ local function DualityHex( key )
 		floor( c.b * 255 + 0.5 ) )
 end
 
--- Build the human-readable roll line. `you` picks "You roll" vs "<Name> rolls".
-local function FormatRoll( name, you, count, sides, mod, rolls )
+-- Build the human-readable roll line.
+local function FormatRoll( name, count, sides, mod, rolls )
+	local displayName = Me.TRPName( name, "full" )
 	local sum = 0
 	for _, v in ipairs( rolls ) do
 		sum = sum + v
@@ -105,15 +102,7 @@ local function FormatRoll( name, you, count, sides, mod, rolls )
 
 		rollstring = Die( 1 )
 		for i = 2, count do
-			if i == count then
-				if count > 2 then
-					rollstring = rollstring .. ", and " .. Die( i )
-				else
-					rollstring = rollstring .. " and " .. Die( i )
-				end
-			else
-				rollstring = rollstring .. ", " .. Die( i )
-			end
+			rollstring = rollstring .. ", " .. Die( i )
 		end
 
 		local total = sum + mod
@@ -131,15 +120,13 @@ local function FormatRoll( name, you, count, sides, mod, rolls )
 
 	rollstring = rollstring .. " (" .. FormatDiceType( count, sides, mod ) .. ")"
 
-	if you then
-		return "You roll " .. rollstring
-	end
-	return name .. " rolls " .. rollstring
+	return displayName .. " rolls " .. rollstring
 end
 
 -- Build the line for a compound roll (more than one kind of die, e.g. "2d6+1d6+7d12+25").
 -- Same-sided terms are already merged by the parser, so 2d6+1d6 shows as one "3D6".
-local function FormatCompoundRoll( name, you, groups, mod, rolls )
+local function FormatCompoundRoll( sender, groups, mod, rolls )
+	local displayName = Me.TRPName( sender, "full" )
 	local sum = 0
 	for _, v in ipairs( rolls ) do
 		sum = sum + v
@@ -166,62 +153,24 @@ local function FormatCompoundRoll( name, you, groups, mod, rolls )
 	end
 	body = body .. " = " .. ( sum + mod )
 
-	if you then
-		return "You roll " .. body
-	end
-	return name .. " rolls " .. body
-end
-
--- Strip colour codes for the plain-text group broadcast.
-local function StripMessage( msg )
-	msg = msg:gsub( "|c%x%x%x%x%x%x%x%x", "" )
-	msg = msg:gsub( "|r", "" )
-	return msg
+	return displayName .. " rolls " .. body
 end
 
 -- Print a matched roll, and (if it's ours) broadcast a plain-text copy for non-addon members.
-local function PrintDiceRoll( name, count, sides, mod, rolls, broadcast )
-	local isSelf = ( UnitName( "player" ) == name )
-
-	if IsInGroup() or not isSelf then
-		local message = FormatRoll( name, false, count, sides, mod, rolls )
-
-		if broadcast and IsInGroup() and isSelf then
-			local channel = IsInRaid() and "RAID" or "PARTY"
-			local _, language = GetLanguageByIndex( 1 )
-			SendChatMessage( "<Emberhollow> " .. StripMessage( message ), channel, language )
-		end
-
-		Me.PrintSystemMessage( message )
-	else
-		Me.PrintSystemMessage( FormatRoll( name, true, count, sides, mod, rolls ) )
-	end
+local function PrintDiceRoll( sender, count, sides, mod, rolls )
+	Me.PrintSystemMessage( FormatRoll( sender, count, sides, mod, rolls ) )
 end
 
 -- Same as PrintDiceRoll, for a compound roll.
-local function PrintCompoundRoll( name, groups, mod, rolls, broadcast )
-	local isSelf = ( UnitName( "player" ) == name )
-
-	if IsInGroup() or not isSelf then
-		local message = FormatCompoundRoll( name, false, groups, mod, rolls )
-
-		if broadcast and IsInGroup() and isSelf then
-			local channel = IsInRaid() and "RAID" or "PARTY"
-			local _, language = GetLanguageByIndex( 1 )
-			SendChatMessage( "<Emberhollow> " .. StripMessage( message ), channel, language )
-		end
-
-		Me.PrintSystemMessage( message )
-	else
-		Me.PrintSystemMessage( FormatCompoundRoll( name, true, groups, mod, rolls ) )
-	end
+local function PrintCompoundRoll( sender, groups, mod, rolls )
+	Me.PrintSystemMessage( FormatCompoundRoll( sender, groups, mod, rolls ) )
 end
 
 -- Print a vanilla (single, un-described) server roll.
 local function PrintRoll( data )
 	if data.handled then return end
 	data.handled = true
-	Me.PrintSystemMessage( string.format( RANDOM_ROLL_RESULT, data.name, data.roll, data.min, data.max ) )
+	Me.PrintSystemMessage( string.format( RANDOM_ROLL_RESULT, data.sender, data.roll, data.min, data.max ) )
 end
 
 -- Drop queue entries older than CLEAN_TIME.
@@ -252,9 +201,9 @@ local function ExpectedDice( r )
 end
 
 -- Pair pending roll descriptors with the raw server rolls we've seen.
-local function CheckRolls( name )
-	local rollInfo    = playerRollInfo[name]
-	local serverRolls = playerServerRolls[name]
+local function CheckRolls( sender )
+	local rollInfo    = playerRollInfo[sender]
+	local serverRolls = playerServerRolls[sender]
 
 	CleanRollTable( rollInfo )
 	CleanRollTable( serverRolls )
@@ -303,9 +252,9 @@ local function CheckRolls( name )
 				table.remove( serverRolls, 1 )
 			end
 			if r.compound then
-				PrintCompoundRoll( name, r.groups, r.mod, rolls, true )
+				PrintCompoundRoll( sender, r.groups, r.mod, rolls )
 			else
-				PrintDiceRoll( name, r.count, r.max, r.mod, rolls, true )
+				PrintDiceRoll( sender, r.count, r.max, r.mod, rolls )
 			end
 		end
 
@@ -314,9 +263,10 @@ local function CheckRolls( name )
 end
 
 -- Record an intended roll (ours or announced over comms).
-local function AddRollInfo( name, count, min, max, mod, vanilla )
-	playerRollInfo[name] = playerRollInfo[name] or {}
-	table.insert( playerRollInfo[name], {
+local function AddRollInfo( sender, count, min, max, mod, vanilla )
+    sender = Me.ResolveFullName( sender )
+	playerRollInfo[sender] = playerRollInfo[sender] or {}
+	table.insert( playerRollInfo[sender], {
 		count = count or 1,
 		min   = min or 1,
 		max   = max or 100,
@@ -324,27 +274,33 @@ local function AddRollInfo( name, count, min, max, mod, vanilla )
 		v     = vanilla,
 		time  = GetTime(),
 	} )
-	CheckRolls( name )
+	CheckRolls( sender )
 end
 
 -- Record an intended compound roll (ours or announced over comms).
-local function AddCompoundRollInfo( name, groups, mod )
-	playerRollInfo[name] = playerRollInfo[name] or {}
-	table.insert( playerRollInfo[name], {
+local function AddCompoundRollInfo( sender, groups, mod )
+	sender = Me.ResolveFullName( sender )
+	playerRollInfo[sender] = playerRollInfo[sender] or {}
+	table.insert( playerRollInfo[sender], {
 		compound = true,
 		groups   = groups,
 		mod      = mod or 0,
 		time     = GetTime(),
 	} )
-	CheckRolls( name )
+	CheckRolls( sender )
 end
 
 -- Record a raw server roll result.
-local function AddServerRoll( name, roll, min, max )
-	playerServerRolls[name] = playerServerRolls[name] or {}
+local function AddServerRoll( sender, roll, min, max )
+    sender = Me.ResolveFullName( sender )
+	playerServerRolls[sender] = playerServerRolls[sender] or {}
 	local data = {
-		name = name, roll = roll, min = min, max = max,
-		time = GetTime(), handled = false,
+		sender = sender,
+		roll = roll,
+		min = min,
+		max = max,
+		time = GetTime(),
+		handled = false,
 	}
 
 	-- If nothing claims this roll within the grace period, print it raw.
@@ -352,8 +308,8 @@ local function AddServerRoll( name, roll, min, max )
 		PrintRoll( data )
 	end )
 
-	table.insert( playerServerRolls[name], data )
-	CheckRolls( name )
+	table.insert( playerServerRolls[sender], data )
+	CheckRolls( sender )
 end
 
 -- Announce an intended roll to the group and stash it locally.
@@ -500,9 +456,7 @@ function Me.Roll( dice )
 	end
 end
 
--- Chat filters: hide the raw system roll lines (we reprint them) and the plain-text
--- <Emberhollow> broadcasts. The <Emberhollow> line exists only for players without the addon;
--- anyone running it gets the rich version, so we always suppress the plain line.
+-- Chat filters: hide the raw system roll lines (we reprint them)
 local function RollSystemFilter( self, event, msg, ... )
     if Me.IsSecret ( msg ) then return false end
 	if msg:match( SYSTEM_ROLL_PATTERN ) then
@@ -511,22 +465,14 @@ local function RollSystemFilter( self, event, msg, ... )
 	return false
 end
 
-local function RollGroupFilter( self, event, msg, ... )
-    if Me.IsSecret ( msg ) then return false end
-	if msg:match( "^<Emberhollow> %S+ rolls" ) then
-		return true
-	end
-	return false
-end
-
 -- Incoming CHAT_MSG_SYSTEM: pick out roll results.
 local function OnSystemMessage( message )
     if Me.IsSecret( message ) then return false end
-	local sender, roll, min, max = message:match( SYSTEM_ROLL_PATTERN )
-	if sender then
-		AddServerRoll( sender, tonumber( roll ), tonumber( min ), tonumber( max ) )
-		return true
-	end
+    local sender, roll, min, max = message:match( SYSTEM_ROLL_PATTERN )
+    if sender then
+        AddServerRoll( sender, tonumber( roll ), tonumber( min ), tonumber( max ) )
+        return true
+    end
 end
 
 -- Post-hook on RandomRoll: catch native /roll so it gets the rich treatment too
@@ -548,20 +494,16 @@ end
 
 -- Addon-comm handler: another player announced a roll. (Called from Core.)
 function Me.Dice_OnRollMessage( sender, count, min, max, mod, vanilla, _rollType )
-	AddRollInfo( sender, count, min, max, mod, vanilla )
+    AddRollInfo( sender, count, min, max, mod, vanilla )
 end
 
 -- Addon-comm handler: another player announced a compound roll. (Called from Core.)
 function Me.Dice_OnCompoundRollMessage( sender, spec, mod )
-	AddCompoundRollInfo( sender, DeserializeGroups( spec ), mod or 0 )
+    AddCompoundRollInfo( sender, DeserializeGroups( spec ), mod or 0 )
 end
 
 function Me.Dice_Init()
-	ChatFrame_AddMessageEventFilter( "CHAT_MSG_SYSTEM",       RollSystemFilter )
-	ChatFrame_AddMessageEventFilter( "CHAT_MSG_PARTY",        RollGroupFilter )
-	ChatFrame_AddMessageEventFilter( "CHAT_MSG_PARTY_LEADER", RollGroupFilter )
-	ChatFrame_AddMessageEventFilter( "CHAT_MSG_RAID",         RollGroupFilter )
-	ChatFrame_AddMessageEventFilter( "CHAT_MSG_RAID_LEADER",  RollGroupFilter )
+	ChatFrame_AddMessageEventFilter( "CHAT_MSG_SYSTEM", RollSystemFilter )
 
 	local f = CreateFrame( "Frame" )
 	f:RegisterEvent( "CHAT_MSG_SYSTEM" )
