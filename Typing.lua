@@ -82,9 +82,52 @@ local function RefreshToast()
 	end
 end
 
+-- Many WoW API functions use a 'unitName' instead of the sender. This is stuff like "party1" for the first
+-- person in a party. We can use some magic to figure out who is who though, and thus get the correct unit group name.
+local function FindGroupUnitName(sender)
+	local shortSender = Ambiguate(sender, "short")
+	local prefix = IsInRaid() and "raid" or "party"
+	local count = GetNumGroupMembers()
+
+	for i = 1, count do
+		local unit = prefix .. i
+		if UnitExists(unit) and Ambiguate(GetUnitName(unit, true), "short") == shortSender then
+			return unit
+		end
+	end
+	return nil
+end
+
+-- We use the Interact range (Inspect) to simulate /say distance. /Say is 25yards, so Inspect's 28 is the closest we have.
+local function IsInSayRange(groupUnitName)
+	if not groupUnitName then return false end
+	-- distIndex: 1 = Inspect (~28y), 2 = Trade (~8-11y), 3 = Duel (~10y), 4 = Follow (~28y)
+	return CheckInteractDistance(groupUnitName, 1) and true or false
+end
+
+-- Checks the id of the zone the target is in, compared to the player's.
+local function IsInSameZone(groupUnitName)
+	if not groupUnitName then return false end
+
+	local myMap = C_Map.GetBestMapForUnit("player")
+	local theirMap = C_Map.GetBestMapForUnit(groupUnitName)
+	if myMap and theirMap then
+		return myMap == theirMap
+	end
+	return false
+end
+
 -- Add/remove a name from the typing list. Each call while typing restarts the timeout.
 function Me.SetTyping( sender, typing, channel )
     local displayName = Me.TRPName( sender )
+	local groupUnitName = FindGroupUnitName( sender )
+
+	-- RAID and PARTY are anywhere, so we don't range-check those
+	-- YELL is zone wide
+	if channel == "YELL" and not IsInSameZone(groupUnitName) then return end
+
+	-- SAY and EMOTE are range-checked
+	if (channel == "SAY" or channel == "EMOTE") and not IsInSayRange(groupUnitName) then return end
 
     -- Keep the table keyed by the unique OOC Name-Realm, otherwise you might start corrupting the data
     typingExpires[sender] = typing and (GetTime() + TYPING_TIMEOUT) or nil

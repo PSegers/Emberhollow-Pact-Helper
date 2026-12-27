@@ -44,7 +44,7 @@ local function OnEvent( _, event, ... )
 		if not translator then return end
 		if channel ~= "PARTY" and channel ~= "RAID" then return end
 
-		if sender ~= UnitName( "player" ) then
+		if not Me.IsSelf(sender) then
 			translator( sender, text )
 		end
 	else

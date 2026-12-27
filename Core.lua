@@ -34,22 +34,87 @@ function Me.IsSecret( value )
     return issecretvalue and issecretvalue( value ) or false
 end
 
+-- Turns a regular name "Tyrantula" into "Tyrantula-ArgentDawn" which is needed for stuff like TRP
+function Me.ResolveFullName( name )
+	if not name or name == "" then return name end
+	if name:find( "-" ) then return name end
+
+	-- 1. Check party/raid first (handles cross-realm players)
+	if IsInGroup() then
+		local prefix = IsInRaid() and "raid" or "party"
+		for i = 1, GetNumGroupMembers() do
+			local unit = prefix .. i
+			if UnitExists( unit ) and UnitName( unit ) == name then
+				local fullName = GetUnitName( unit, true )
+				if fullName and not fullName:find( "-" ) then
+					return fullName .. "-" .. GetNormalizedRealmName()
+				end
+				return fullName
+			end
+		end
+	end
+
+	-- 2. Fallback: assume same realm
+	return name .. "-" .. GetNormalizedRealmName()
+end
+
+function Me.ToWoWColour( text, hexColor )
+	if hexColor and hexColor ~= "" then
+		-- Strip a leading '#' just in case
+		hexColor = hexColor:gsub("^#", "")
+		return "|cff" .. hexColor .. text .. "|r"
+	end
+	return text
+end
+
 -- Turns a name (Name-Realm) into either the First Name of their TRP profile or their OOC Name without realm.
-function Me.TRPName( sender )
+function Me.TRPName( sender, length )
+	-- length is either "short" or "full"
+    local firstName -- added local so it doesn't leak globally or keep stale values
+	local lastName
+	local fullName
+	local nameColour
+
     -- Fetch the name from TRP3 if at all possible
-    if TRP3_API and TRP3_API.register and TRP3_API.register.isUnitIDKnown(sender) then
-        local profile = TRP3_API.register.getUnitIDProfile(sender)
-        if profile and profile.characteristics and profile.characteristics.FN and profile.characteristics.FN ~= "" then
-            displayName = profile.characteristics.FN
-        end
+    if TRP3_API and TRP3_API.register then
+		local characteristics = nil
+		local profile = nil
+		if Me.IsSelf(sender) then
+			-- The player itself is handled a bit different, for some reason
+			profile = TRP3_API.profile.getPlayerCurrentProfile()
+			if profile ~= nil then
+				characteristics = profile.player.characteristics
+			end
+		else
+			profile = TRP3_API.register.getUnitIDProfile(sender)
+			if profile ~= nil then
+				characteristics = profile.characteristics
+			end
+		end
+
+        if characteristics then
+			firstName = characteristics.FN or ""
+			lastName = characteristics.LN or ""
+			nameColour = characteristics.CH or ""
+		end
     end
 
     -- Ambiguate (remove the realm name) if we didn't get a TRP3 name
-    if displayName then
-        return displayName
+    if firstName and firstName ~= "" then
+		if lastName ~= "" then
+			fullName = firstName .. " " .. lastName
+		else
+			fullName = firstName
+		end
+		if length == nil or length == "short" then return firstName end
+		return Me.ToWoWColour(fullName, nameColour)
     else
         return Ambiguate(sender, "short")
     end
+end
+
+function Me.IsSelf( sender )
+	return UnitName( "player" ) == Ambiguate(sender, "short")
 end
 
 -- Print a system message to every chat frame showing the given channel (default
@@ -155,7 +220,7 @@ local function OnAddonMessage( prefix, text, channel, sender )
 	if prefix ~= Me.PREFIX then return end
 
 	-- Never react to our own broadcasts.
-	if sender == UnitName( "player" ) then return end
+	if Me.IsSelf(sender) then return end
 
 	local fields = { strsplit( SEP, text ) }
 	local msgtype = table.remove( fields, 1 )
