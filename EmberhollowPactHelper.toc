@@ -2,7 +2,7 @@
 ## Title: Emberhollow
 ## Notes: Roleplay dice rolling, a "typing..." indicator, and raid marker naming.
 ## Author: raeyn
-## Version: 1.3.2
+## Version: 1.3.4
 ## SavedVariables: EmberhollowPactHelperDB
 ## Category-enUS: Roleplay
 ## IconTexture: Interface/AddOns/EmberhollowPactHelper/EPHLogo.tga
