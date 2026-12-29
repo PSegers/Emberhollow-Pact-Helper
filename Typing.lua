@@ -23,6 +23,8 @@ Me.TRACKED_CHANNELS = TRACKED_CHANNELS   -- also used by TypingOthers
 
 Me.WhoIsTyping = {}     -- ordered list of names currently typing
 
+local TEST_SELF_TYPING = false   -- debug string for testing, should be false
+
 local typingFrame       -- the toast that shows "<Name> is typing..."
 local selfTyping = false   -- our last-broadcast typing state
 local editModePreview = false  -- true while holding a sample bar during Edit Mode
@@ -99,10 +101,11 @@ local function FindGroupUnitName(sender)
 end
 
 -- We use the Interact range (Inspect) to simulate /say distance. /Say is 25yards, so Inspect's 28 is the closest we have.
-local function IsInSayRange(groupUnitName)
+local function IsInRange(groupUnitName, distIndex)
+	if distIndex == nil then distIndex = 1 end
 	if not groupUnitName then return false end
 	-- distIndex: 1 = Inspect (~28y), 2 = Trade (~8-11y), 3 = Duel (~10y), 4 = Follow (~28y)
-	return CheckInteractDistance(groupUnitName, 1) and true or false
+	return CheckInteractDistance(groupUnitName, distIndex) and true or false
 end
 
 -- Checks the id of the zone the target is in, compared to the player's.
@@ -117,17 +120,60 @@ local function IsInSameZone(groupUnitName)
 	return false
 end
 
+-- Checks the user's "typingTrackerRange" and trackedChannels settings,
+-- and checks whether an incoming chat should be visible to them
+local function IsChatVisible(groupUnitName, sender, channel)
+	local db = Me.db
+
+	local trackedChannels = db and db.trackedChannels
+	local trackedChannel = trackedChannels[channel] or true
+	if not trackedChannel then return false end
+
+	local range = db and db.typingTrackerRange
+	if range == nil then
+		range = (Me.dbDefaults and Me.dbDefaults.typingTrackerRange) or 0
+	end
+
+	if TEST_SELF_TYPING then return true end
+
+	-- Default
+	if range == 0 then
+	    -- RAID and PARTY are anywhere, so we don't range-check those
+		-- YELL is zone wide
+		if channel == "YELL" and not IsInSameZone(groupUnitName) then return false end
+
+		-- SAY and EMOTE are range-checked
+		if (channel == "SAY" or channel == "EMOTE") and not IsInRange(groupUnitName, 1) then return false end
+		return true
+	elseif range == 1 then
+		-- 28 yards
+		return IsInRange(groupUnitName, 1)
+	elseif range == 2 then
+		-- 10 yards
+		return IsInRange(groupUnitName, 3)
+	else
+		return UnitName("target") == Ambiguate(sender, "short")
+	end
+end
+
 -- Add/remove a name from the typing list. Each call while typing restarts the timeout.
 function Me.SetTyping( sender, typing, channel )
-    local displayName = Me.TRPName( sender )
+	local db = Me.db
+
+	local showFullName = db and db.showTypingTrackerFullName
+	if showFullName == nil then
+		showFullName = (Me.dbDefaults and Me.dbDefaults.showTypingTrackerFullName) or false
+	end
+
+	local showColour = db and db.showTypingTrackerColours
+	if showColour == nil then
+		showColour = (Me.dbDefaults and Me.dbDefaults.showTypingTrackerColours) or false
+	end
+
+	local displayName = Me.TRPName( sender, showFullName, showColour )
 	local groupUnitName = FindGroupUnitName( sender )
 
-	-- RAID and PARTY are anywhere, so we don't range-check those
-	-- YELL is zone wide
-	if channel == "YELL" and not IsInSameZone(groupUnitName) then return end
-
-	-- SAY and EMOTE are range-checked
-	if (channel == "SAY" or channel == "EMOTE") and not IsInSayRange(groupUnitName) then return end
+	if not IsChatVisible(groupUnitName, sender, channel) then return end
 
     -- Keep the table keyed by the unique OOC Name-Realm, otherwise you might start corrupting the data
     typingExpires[sender] = typing and (GetTime() + TYPING_TIMEOUT) or nil
@@ -159,7 +205,7 @@ end
 -- A chat edit box changed: decide whether we're "typing" and broadcast changes, plus
 -- a repeat every few seconds for as long as the keystrokes keep coming.
 local function OnEditUpdate( editBox )
-	if not Me.GroupChannel() then  -- not in a (home) group; nothing to tell
+	if not TEST_SELF_TYPING and not Me.GroupChannel() then  -- not in a (home) group; nothing to tell
 		selfTyping = false
 		return
 	end
@@ -169,6 +215,11 @@ local function OnEditUpdate( editBox )
 	local hasText = ( #msg > 0 ) and not msg:match( "^/" )  -- ignore slash commands
 
 	local typing = hasText and TRACKED_CHANNELS[chatType] and editBox:HasFocus() and true or false
+
+	if TEST_SELF_TYPING then
+		local me = Me.ResolveFullName and Me.ResolveFullName( UnitName( "player" ) ) or UnitName( "player" )
+		Me.SetTyping( me, typing, "YELL" )   -- "YELL" avoids SAY/EMOTE range checks
+	end
 
 	local now = GetTime()
 	if typing ~= selfTyping or ( typing and now - lastSent >= REPEAT_TIME ) then

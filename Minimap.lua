@@ -12,12 +12,6 @@ local LibDBIcon = LibStub and LibStub:GetLibrary( "LibDBIcon-1.0", true )
 local OBJECT = "EmberhollowPactHelper"
 local ICON = "Interface\\AddOns\\EmberhollowPactHelper\\EPHLogo.tga"
 
--- Hover tooltip, shared by the button and the compartment entry.
-local function FillTooltip( tooltip )
-	tooltip:AddLine( "Emberhollow" )
-	tooltip:AddLine( "|cffffffffClick|r  Marker names", 0.9, 0.8, 0.5 )
-end
-
 -- Show/hide the minimap button, remembering the choice (/ember minimap).
 function Me.Minimap_SetShown( show )
 	Me.db.minimap.hide = not show
@@ -27,6 +21,12 @@ function Me.Minimap_SetShown( show )
 	else
 		LibDBIcon:Hide( OBJECT )
 	end
+end
+
+-- Launcher click handler (minimap button routes here). The marker panel is the
+-- only window, so any click opens it.
+function Me.LauncherClick( mouseButton )
+	Me.MyAddon_ShowMenu()
 end
 
 -- Build the data object and register the button + compartment entry.
@@ -44,7 +44,7 @@ function Me.Minimap_Init()
 		OnClick = function( _, mouseButton )
 			Me.LauncherClick( mouseButton )
 		end,
-		OnTooltipShow = FillTooltip,
+		OnTooltipShow = nil,
 	} )
 
 	-- LibDBIcon owns Me.db.minimap and honours db.hide on register.

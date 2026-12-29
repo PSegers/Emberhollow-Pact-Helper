@@ -21,6 +21,7 @@ Libs/EditModeExpanded-1.0/EditModeExpanded-1.0.xml
 ## OptionalDeps: totalRP3
 
 Core.lua
+Options.lua
 Dice.lua
 Typing.lua
 TypingOthers.lua

@@ -26,7 +26,30 @@ local DB_DEFAULTS = {
 
 	-- Minimap button state (owned by LibDBIcon).
 	minimap = { hide = false },
+
+	-- Which channels are shown for the typing tracker
+	-- This is for other players, not yourself
+	trackedChannels = {
+		SAY           = true,
+		EMOTE         = true,
+		YELL          = true,
+		PARTY         = true,
+		RAID          = true,
+		RAID_WARNING  = true,
+	},
+
+	-- Typing tracker range. 0 = Default / 1 = Say-Range / 2 = Close-Range / 3 = Target
+	typingTrackerRange = 0,
+
+	-- Typing tracker colours
+	showTypingTrackerColours = true,
+
+	-- Typing tracker names
+	showTypingTrackerFullName = false,
+
 }
+
+Me.dbDefaults = DB_DEFAULTS
 
 -- This is new since Midnight. "IsSecret" checks whether the message is allowed to be sent
 -- such as during combat and such. We add this so the addon doesn't cuase lua errors
@@ -68,11 +91,9 @@ function Me.ToWoWColour( text, hexColor )
 end
 
 -- Turns a name (Name-Realm) into either the First Name of their TRP profile or their OOC Name without realm.
-function Me.TRPName( sender, length )
-	-- length is either "short" or "full"
+function Me.TRPName( sender, showFullName, showColour )
     local firstName -- added local so it doesn't leak globally or keep stale values
 	local lastName
-	local fullName
 	local nameColour
 
     -- Fetch the name from TRP3 if at all possible
@@ -100,17 +121,16 @@ function Me.TRPName( sender, length )
     end
 
     -- Ambiguate (remove the realm name) if we didn't get a TRP3 name
-    if firstName and firstName ~= "" then
-		if lastName ~= "" then
-			fullName = firstName .. " " .. lastName
-		else
-			fullName = firstName
-		end
-		if length == nil or length == "short" then return firstName end
-		return Me.ToWoWColour(fullName, nameColour)
-    else
-        return Ambiguate(sender, "short")
-    end
+	if not firstName or firstName == "" then
+		return Ambiguate(sender, "short")
+	end
+
+	local name = firstName
+	if showFullName and lastName and lastName ~= "" then
+		name = firstName .. " " .. lastName
+	end
+
+	return showColour and Me.ToWoWColour(name, nameColour) or name
 end
 
 function Me.IsSelf( sender )
@@ -175,12 +195,6 @@ function Me.StyleParchmentFrame( frame )
 	StyleInterior( frame )
 end
 
--- Launcher click handler (minimap button routes here). The marker panel is the
--- only window, so any click opens it.
-function Me.LauncherClick( mouseButton )
-	Me.Marker_Toggle()
-end
-
 -- Group channel for addon messages: "RAID", "PARTY", or nil. Ignores instance/LFG groups.
 function Me.GroupChannel()
 	if IsInGroup( LE_PARTY_CATEGORY_INSTANCE ) and not IsInGroup( LE_PARTY_CATEGORY_HOME ) then
@@ -212,6 +226,12 @@ function Me.SendComm( ... )
 	end
 
 	C_ChatInfo.SendAddonMessage( Me.PREFIX, table.concat( parts, SEP ), channel )
+end
+
+-- Call this inside ADDON_LOADED or PLAYER_LOGIN after SavedVariables are loaded
+function MyAddon_InitMinimap()
+    MyAddonDB = MyAddonDB or { minimap = {} }
+    icon:Register("MyAddon", LDB, MyAddonDB.minimap)
 end
 
 -- Route an incoming addon message to the right handler.
@@ -257,7 +277,7 @@ bootstrap:SetScript( "OnEvent", function( self, event, arg1 )
 	if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
 		EmberhollowPactHelperDB = EmberhollowPactHelperDB or {}
 
-		for k, v in pairs( DB_DEFAULTS ) do
+		for k, v in pairs( Me.dbDefaults ) do
 			if EmberhollowPactHelperDB[k] == nil then
 				if type( v ) == "table" then
 					-- Copy table defaults so edits don't mutate DB_DEFAULTS.

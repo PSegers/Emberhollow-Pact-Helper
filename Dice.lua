@@ -72,7 +72,7 @@ end
 
 -- Build the human-readable roll line.
 local function FormatRoll( name, count, sides, mod, rolls )
-	local displayName = Me.TRPName( name, "full" )
+	local displayName = Me.TRPName( name, true, true )
 	local sum = 0
 	for _, v in ipairs( rolls ) do
 		sum = sum + v
@@ -126,7 +126,7 @@ end
 -- Build the line for a compound roll (more than one kind of die, e.g. "2d6+1d6+7d12+25").
 -- Same-sided terms are already merged by the parser, so 2d6+1d6 shows as one "3D6".
 local function FormatCompoundRoll( sender, groups, mod, rolls )
-	local displayName = Me.TRPName( sender, "full" )
+	local displayName = Me.TRPName( sender, true, true )
 	local sum = 0
 	for _, v in ipairs( rolls ) do
 		sum = sum + v
@@ -170,7 +170,8 @@ end
 local function PrintRoll( data )
 	if data.handled then return end
 	data.handled = true
-	Me.PrintSystemMessage( string.format( RANDOM_ROLL_RESULT, data.sender, data.roll, data.min, data.max ) )
+	local displayName = Me.TRPName( data.sender, true, true )
+	Me.PrintSystemMessage( string.format( RANDOM_ROLL_RESULT, displayName, data.roll, data.min, data.max ) )
 end
 
 -- Drop queue entries older than CLEAN_TIME.
